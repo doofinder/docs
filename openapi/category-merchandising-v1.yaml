@@ -1,21 +1,23 @@
 openapi: 3.0.0
 info:
-  title: Category Merchandising API
+  title: Category Pages API
   version: "1.0"
   x-logo:
     url: 'https://admin.doofinder.com/images/logo.svg'
     backgroundColor: '#33268C'
     altText: Doofinder API Reference
   description: |
-    The Category Merchandising API returns search results for a category page.
-    Requests are made to `https://{zone}-category-merchandising.doofinder.com/api/1` — for example,
-    `https://eu1-category-merchandising.doofinder.com/api/1` for the EU region.
+    The Category Pages API (formerly Category Merchandising API) returns search results for a
+    category page. Requests are made to `https://{zone}-category-pages.doofinder.com/api/1`
+    — for example, `https://eu1-category-pages.doofinder.com/api/1` for the EU region. The former
+    `{zone}-category-merchandising.doofinder.com` host still works but is deprecated.
 
-    It matches the request URL against URL patterns configured in your search engine and applies
-    the corresponding filter, returning a paginated result set suitable for rendering a category
+    You tell the API which category to render with a base filter (a single field and value, such
+    as `{"category_merchandising": "shoes"}`), and it returns a paginated result set with the
+    facets, sort and banner configured for that category, suitable for rendering a category
     listing page.
 
-    You can manage your category pages and URL patterns in the
+    You can manage your category pages in the
     [Doofinder admin panel](https://admin.doofinder.com) under **Category Merchandising → Configuration**.
 
     # Authentication
@@ -27,7 +29,8 @@ info:
     When a request originates from a domain registered as an allowed origin for the search engine,
     the API authenticates it automatically via CORS — no `Authorization` header is required.
     Allowed origins are derived from the site URL configured in your search engine settings in the
-    [Doofinder admin panel](https://admin.doofinder.com).
+    [Doofinder admin panel](https://admin.doofinder.com). CORS preflight requests from allowed
+    origins are answered automatically.
 
     ## API Token (server-side requests)
 
@@ -42,27 +45,26 @@ info:
     Requests with a missing token, an invalid token, or a token that does not have access to the
     requested search engine receive a **401 Unauthorized** response.
 
-    # URL matching
-
-    Each search engine has a set of URL patterns. When you call the endpoint, the API
-    evaluates the provided `url` against all active patterns (ordered by priority, lowest wins).
-    The first matching pattern determines the base filter applied to the search.
-
-    If no pattern matches, or if the category page is inactive, the API returns **404 Not Found**.
-
     # Filtering
 
-    The base filter is always derived from the matched URL pattern and cannot be overridden
-    by the caller. You may pass additional `filter[field][]=value` query parameters to
-    further refine results. Any filter key that conflicts with the pattern filter key is silently
-    ignored — the pattern filter always takes precedence.
+    The base filter identifies the category and is always applied. It also selects the banner and
+    the sort rules configured for that category. You may send additional filters to further refine
+    results; they are combined with the base filter, and values for the same field are combined
+    with OR logic.
 
-    Facets associated with fields used by the pattern filter are excluded from the response,
-    as those dimensions are locked by the URL and cannot be changed by the user.
+    Facets for the base filter field are returned like any other facet.
+
+    # Deprecated endpoint
+
+    `GET /category_merchandising/{hashid}` derives the base filter from a page `url` matched
+    against the URL patterns configured in the admin panel. It is deprecated in favour of
+    `POST /category_pages/{hashid}`: its responses carry a `Deprecation` header
+    ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) and a `Link` header pointing to the
+    successor endpoint.
 
 servers:
-  - url: https://{zone}-category-merchandising.doofinder.com/api/1
-    description: Category Merchandising API
+  - url: https://{zone}-category-pages.doofinder.com/api/1
+    description: Category Pages API
     variables:
       zone:
         default: eu1
@@ -76,23 +78,100 @@ security:
   - ApiToken: []
 
 tags:
-  - name: Category Merchandising
+  - name: Category Pages
     description: Retrieve search results for a category page
 
 paths:
+  /category_pages/{hashid}:
+    post:
+      operationId: getCategoryPageResults
+      summary: Get category page results
+      tags:
+        - Category Pages
+      description: |
+        Returns search results for the category identified by `base_filter`.
+
+        The base filter is applied together with the facets, sort, rules and banner configured
+        for the category page. Client-supplied `filter` values are combined with it.
+
+        **Sort order:** If `sort` is provided it takes precedence. Otherwise, the sort configured
+        for the category (or, failing that, for the category page) is applied. If neither is
+        configured, results are returned in the engine's default order.
+      parameters:
+        - name: hashid
+          in: path
+          required: true
+          description: Search Engine ID (also known as hashid).
+          schema:
+            type: string
+            example: abc1234de
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CategoryPagesRequest'
+            example:
+              base_filter:
+                category_merchandising: shoes
+              filter:
+                brand: [Nike, Adidas]
+              sort:
+                - price: asc
+              page: 1
+              rpp: 24
+              currency: EUR
+      responses:
+        '200':
+          description: Search results for the category page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryPagesResponse'
+        '400':
+          description: Bad Request — `base_filter` is missing or does not have exactly one field with a non-empty string value.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessage'
+              example: "Bad Request"
+        '401':
+          description: Unauthorized — the `Authorization` header is missing, the token is invalid, or the token does not have access to the requested search engine.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessage'
+              example: "Unauthorized"
+        '404':
+          description: Not Found — the search engine has no category pages configuration.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessage'
+              example: "Not Found"
+        '502':
+          description: Bad Gateway — an upstream search engine error occurred, including search params it rejects, such as invalid filter values or sort criteria.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatusMessage'
+              example: "Bad Gateway"
+
   /category_merchandising/{hashid}:
     get:
       operationId: getCategoryMerchandisingResults
-      summary: Get category page results
+      summary: Get category page results by URL (deprecated)
+      deprecated: true
       tags:
-        - Category Merchandising
+        - Category Pages
       description: |
+        **Deprecated:** use `POST /category_pages/{hashid}` instead.
+
         Returns search results for the category page whose URL pattern matches the provided `url`.
 
         The `url` is matched against the URL patterns configured for the given search engine.
-        The highest-priority matching pattern determines the base filter and facets applied to
-        the search. Client-supplied `filter` params are merged on top: keys that overlap with
-        the pattern filter are ignored, the rest are added to the query.
+        The highest-priority matching pattern determines the base filter applied to the search.
+        Client-supplied `filter` params are combined with it.
 
         **Sort order:** If `sort` params are provided they take precedence. Otherwise, the sort
         configured in the category page settings is applied. If neither is configured, results
@@ -168,7 +247,7 @@ paths:
 
             Example: `filter[brand][]=Nike&filter[brand][]=Adidas`
 
-            Fields that conflict with the URL pattern filter are silently ignored.
+            Values for the URL pattern filter field are combined with it using OR logic.
           schema:
             type: array
             items:
@@ -203,7 +282,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/CategoryMerchandisingResponse'
+                $ref: '#/components/schemas/CategoryPagesResponse'
               example:
                 results:
                   - dfid: abc1234de@product@a1b2c3
@@ -298,9 +377,120 @@ components:
       x-default: Token <your_token>
 
   schemas:
-    CategoryMerchandisingResponse:
+    CategoryPagesRequest:
       type: object
-      description: Search results and metadata for the matched category page.
+      required:
+        - base_filter
+      properties:
+        base_filter:
+          type: object
+          description: |
+            The category to render: exactly one field with a non-empty string value, typically
+            the field and value configured for the category in the admin panel. It is not checked
+            against that configuration: any field and value are searched.
+          minProperties: 1
+          maxProperties: 1
+          additionalProperties:
+            type: string
+            minLength: 1
+          example:
+            category_merchandising: shoes
+        filter:
+          type: object
+          description: |
+            Additional filter values to narrow the result set, keyed by indexed field. Values for
+            the same field are combined with OR logic, including the base filter field.
+          additionalProperties:
+            $ref: '#/components/schemas/FieldFilterValue'
+          example:
+            brand: [Nike, Adidas]
+            price:
+              gte: 10
+        exclude:
+          type: object
+          description: Exclude items with these field values from the results, keyed by indexed field.
+          additionalProperties:
+            $ref: '#/components/schemas/FieldFilterValue'
+          example:
+            dfid: [abc1234de@product@a1b2c3]
+        sort:
+          type: array
+          description: |
+            Sort criteria in priority order. Each item maps a field name to a direction
+            (`asc` or `desc`). If omitted, the sort configured for the category is used.
+          items:
+            type: object
+            minProperties: 1
+            maxProperties: 1
+            additionalProperties:
+              type: string
+              enum: [asc, desc]
+          example:
+            - price: asc
+            - brand: desc
+        page:
+          type: integer
+          description: Page number (1-indexed). Defaults to `1`; invalid values fall back to the default.
+          default: 1
+          minimum: 1
+        rpp:
+          type: integer
+          description: Number of results per page. Defaults to `50`; invalid values fall back to the default.
+          default: 50
+          minimum: 1
+        currency:
+          type: string
+          nullable: true
+          description: |
+            ISO 4217 currency code. When provided, prices are converted to this currency
+            using the exchange rates configured in the search engine.
+          example: EUR
+        results_personalization_dfids:
+          type: array
+          description: |
+            Doofinder item IDs (`dfid`) the user has recently interacted with. When provided,
+            results are reordered to surface contextually relevant items.
+          items:
+            type: string
+          example: ["abc1234de@product@a1b2c3"]
+
+    FieldFilterValue:
+      description: |
+        A single value, a non-empty list of values (OR logic) or a numeric range.
+      oneOf:
+        - $ref: '#/components/schemas/FilterScalar'
+        - type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/FilterScalar'
+        - type: object
+          description: "Range bounds, e.g. `{\"gte\": 10, \"lt\": 50}`."
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            gt:
+              $ref: '#/components/schemas/RangeBound'
+            gte:
+              $ref: '#/components/schemas/RangeBound'
+            lt:
+              $ref: '#/components/schemas/RangeBound'
+            lte:
+              $ref: '#/components/schemas/RangeBound'
+
+    FilterScalar:
+      oneOf:
+        - type: string
+        - type: number
+        - type: boolean
+
+    RangeBound:
+      oneOf:
+        - type: number
+        - type: string
+
+    CategoryPagesResponse:
+      type: object
+      description: Search results and metadata for the category page.
       properties:
         results:
           type: array
@@ -313,9 +503,7 @@ components:
           example: 243
         facets:
           type: object
-          description: |
-            Aggregations for the result set. Fields used by the URL pattern filter are
-            excluded, as those dimensions cannot be changed by facet navigation.
+          description: Aggregations for the result set, as configured for the category page.
           additionalProperties:
             $ref: '#/components/schemas/Facet'
         page:
@@ -329,18 +517,16 @@ components:
         base_filter:
           type: array
           description: |
-            The URL pattern filter applied to this category page, expressed as a list of field/values pairs.
-            This filter is always present and is derived from the matched URL pattern. It cannot be
-            overridden by client-supplied filters.
+            The base filter applied to this category page, expressed as a list of field/values
+            pairs. It comes from the request's `base_filter` (or, on the deprecated endpoint, from
+            the matched URL pattern) and is always applied.
           items:
             $ref: '#/components/schemas/AppliedFilter'
         filter:
           type: array
           description: |
             The additional client-supplied filters applied to the search, expressed as a list of
-            field/values pairs. This reflects only the filters passed by the caller via
-            `filter[field][]=value` query parameters, excluding any keys that conflict with
-            `base_filter`.
+            field/values pairs.
           items:
             $ref: '#/components/schemas/AppliedFilter'
         banner:
@@ -450,10 +636,18 @@ components:
           description: The indexed field the filter is applied on.
           example: category
         values:
-          type: array
-          description: The values filtered by. Multiple values are combined with OR logic.
-          items:
-            type: string
+          description: |
+            The values filtered by, combined with OR logic, or the range bounds for a range filter.
+            Client filters are returned as sent in the request; the base filter's value is always
+            returned as a list.
+          oneOf:
+            - $ref: '#/components/schemas/FilterScalar'
+            - type: array
+              items:
+                $ref: '#/components/schemas/FilterScalar'
+            - type: object
+              additionalProperties:
+                $ref: '#/components/schemas/RangeBound'
           example: ["shoes"]
 
     Banner:
@@ -492,6 +686,12 @@ components:
           nullable: true
           description: Whether the banner link should open in a new browser tab.
           example: true
+
+    StatusMessage:
+      type: string
+      description: |
+        The standard HTTP status message of the error, e.g. `"Bad Request"`. The response body
+        does not include details about the cause.
 
     ErrorResponse:
       type: object
