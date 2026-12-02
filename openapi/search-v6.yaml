@@ -1081,7 +1081,7 @@ paths:
                   value:
                     error: session_id should have 32 characters or less
         "403":
-          description: Forbidden — missing or invalid API token, client IP is blocked, or CORS `Origin` not allowed.
+          description: Forbidden — missing or invalid API token, client IP is blocked, CORS `Origin` not allowed, the account doesn't have the product, or suggestions are disabled for this search engine or not included in the plan.
           content:
             application/json:
               schema:
@@ -1095,6 +1095,14 @@ paths:
                   summary: Client IP is blocked
                   value:
                     error: banned ip
+                product_not_available:
+                  summary: The account doesn't have the product
+                  value:
+                    error: Search not available
+                suggestions_not_available:
+                  summary: Suggestions disabled or not included in the plan
+                  value:
+                    error: Suggestions are disabled for this search engine or not included in your plan
         "404":
           description: Not Found — search engine mapping not found, or the requested index does not exist.
           content:
@@ -1110,16 +1118,6 @@ paths:
                   summary: Requested index does not exist
                   value:
                     error: Index product not found.
-        "429":
-          description: Too Many Requests — suggestions are not enabled for this search engine.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ErrorResponse"
-              example:
-                summary: Suggestions not enabled
-                value:
-                  error: Suggestions not available
   /6/{hashid}/_visually_similar:
     get:
       tags:
