@@ -461,9 +461,6 @@ components:
         stats:
           type: boolean
           description: "Enable/Disable this search in stats reports. Default: true"
-        auto_filters:
-          type: boolean
-          description: "Enable/Disable auto filters feature. Default: false"
         custom_results:
           type: boolean
           description: "Enable/Disable custom results feature. Default: true"
@@ -480,11 +477,6 @@ components:
           description: |
             When grouping is active, include a df_variants array in each hit with
             the listed fields from each variant document.
-        skip_auto_filters:
-          type: array
-          items:
-            type: string
-          description: Fields to exclude from auto_filters processing.
         skip_top_facet:
           type: array
           items:
@@ -532,12 +524,6 @@ components:
       description: Identifies the user, must be unique for each user.
       schema:
         $ref: "#/components/schemas/user_id"
-    auto_filters:
-      name: auto_filters
-      in: query
-      description: "Enable/Disable auto filters feature in search. Default: false"
-      schema:
-        type: boolean
     custom_results:
       name: custom_results
       in: query
@@ -753,14 +739,6 @@ components:
       description: "Enable/Disable this search in stats reports. Default: true"
       schema:
         type: boolean
-    skip_auto_filters:
-      name: skip_auto_filters
-      in: query
-      description: A list of fields to be skipped from auto_filters feature.
-      schema:
-        type: array
-        items:
-          type: string
     skip_top_facet:
       name: skip_top_facet
       in: query
@@ -819,7 +797,6 @@ paths:
       operationId: search_query
       parameters:
         - $ref: "#/components/parameters/hashid"
-        - $ref: "#/components/parameters/auto_filters"
         - $ref: "#/components/parameters/custom_results"
         - $ref: "#/components/parameters/excluded_results"
         - $ref: "#/components/parameters/exclude"
@@ -836,7 +813,6 @@ paths:
         - $ref: "#/components/parameters/session_id_query"
         - $ref: "#/components/parameters/user_id_query"
         - $ref: "#/components/parameters/stats"
-        - $ref: "#/components/parameters/skip_auto_filters"
         - $ref: "#/components/parameters/skip_top_facet"
         - $ref: "#/components/parameters/sort"
         - $ref: "#/components/parameters/top_facet"
