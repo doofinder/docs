@@ -1,0 +1,236 @@
+---
+title: "AI Assistant API"
+description: "Build your own interface for Doofinder's AI Assistant: send a shopper's message and get the answer with its products."
+---
+
+The AI Assistant API lets you use Doofinder's AI Assistant in your own chat, app or product page. You send a shopper's message, and you get the answer, its products and what to offer next in a single JSON response.
+
+**Version:** v1
+
+## Before you start
+
+You need:
+
+- The **AI Assistant** in your Doofinder account, with the service active. Otherwise, requests return a 403 `product_not_available`.
+- A store with the assistant set up. Otherwise, requests return a 404 `chat_not_found`.
+- The `hashid` of your search engine. Find it in the Admin Panel under **Configuration → Search Engines**: hover over an engine to copy it.
+- A backend server of your own to call the API from. You can't call it from the browser: the API doesn't allow cross-origin requests, and your API key must stay secret.
+
+<Warning>
+  There is no test mode. Every message is a real conversation: it shows up in your store's chat logs, and each answer counts towards your plan's AI Assistant usage.
+</Warning>
+
+## Base URL
+
+```text
+https://{search_zone}-assistant.doofinder.com
+```
+
+Replace `{search_zone}` with the zone of your store (`eu1`, `us1`, `ap1`). If your key belongs to another zone, you get a 421 `wrong_zone`, and `details.hosts` lists the hosts to use.
+
+## Authentication
+
+Send your Doofinder API key in every request. The zone prefix is optional:
+
+```http
+Authorization: Token eu1-ab46030xza33960aac71a10248489b6c26172f07
+```
+
+Generate keys in the [Admin Panel](https://admin.doofinder.com/admin/account/api). A key reaches the search engines that its user reaches in the Admin Panel: all of them for an owner or an administrator, and the granted ones for a manager. A change in the user or the key can take up to 15 minutes to apply.
+
+<Warning>
+  Keep the key on your server. It can also manage your account through the other Doofinder APIs, so never send it to the shopper's browser.
+</Warning>
+
+---
+
+## How it works
+
+<Steps>
+  <Step title="Offer the suggestions">
+    Get the [suggestions](/api-reference/assistant/get-suggestions) of your search engine and show them before the shopper asks anything.
+  </Step>
+  <Step title="Send the first message">
+    Send the shopper's text with `POST /api/v1/messages`. You only need `message` and `hashid`.
+  </Step>
+  <Step title="Store the identifiers">
+    Store the `conversation_id`, `user_id` and `session_id` of the response.
+  </Step>
+  <Step title="Show the answer">
+    Show `response` and the attachments you want, such as `relevant_products`. The answer is plain text, so escape it before you show it as HTML.
+  </Step>
+  <Step title="Continue the conversation">
+    Send the next message with the identifiers of the last response.
+  </Step>
+</Steps>
+
+---
+
+## Endpoints
+
+<CardGroup cols={2}>
+  <Card title="Send a message" icon="paper-plane" href="/api-reference/assistant/send-a-message">
+    `POST /api/v1/messages` — Send a shopper's message and get the answer.
+  </Card>
+
+  <Card title="Get a conversation" icon="comments" href="/api-reference/assistant/get-a-conversation">
+    `GET /api/v1/messages` — Read the messages of a conversation and its last attachments.
+  </Card>
+
+  <Card title="Get product questions" icon="circle-question" href="/api-reference/assistant/get-product-questions">
+    `GET /api/v1/product-questions` — Get questions to offer on a product page.
+  </Card>
+
+  <Card title="Get suggestions" icon="lightbulb" href="/api-reference/assistant/get-suggestions">
+    `GET /api/v1/suggestions` — Get the suggestions your store wrote to start a conversation.
+  </Card>
+</CardGroup>
+
+---
+
+## Example: a conversation of two messages
+
+Send the first message without a `conversation_id`:
+
+```bash
+curl -X POST "https://eu1-assistant.doofinder.com/api/v1/messages" \
+  -H "Authorization: Token eu1-ab46030xza33960aac71a10248489b6c26172f07" \
+  -H "Content-Type: application/json" \
+  --max-time 35 \
+  -d '{
+    "message": "do you have running shoes?",
+    "hashid": "d8fdeab7fce96a19d3fc7b0ca7a1e98b"
+  }'
+```
+
+The response has the answer and the identifiers of the conversation:
+
+```json
+{
+  "message_id": "7c4a1f2e-3b5d-4e6f-8a90-1b2c3d4e5f60",
+  "response": "Yes, we have running shoes in stock.",
+  "conversation_id": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+  "user_id": "9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b",
+  "session_id": "54c0fbf0c99f8c0a7851889ca6e97577",
+  "created_at": "2026-09-11T13:36:34Z",
+  "attachments": {
+    "conversation_hints": ["Do you have trail models?", "Which ones are the lightest?"],
+    "context_url": null,
+    "relevant_products": [
+      {
+        "dfid": "d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543",
+        "title": "Trail Runner 3",
+        "image_link": "https://cdn.example.com/tr3.jpg",
+        "link": "https://shop.example.com/products/trail-runner-3",
+        "price": 119.0,
+        "best_price": 99.0,
+        "discount": 17
+      }
+    ],
+    "search": null,
+    "comparison": null,
+    "contact_form": false
+  }
+}
+```
+
+Send them back in the next message:
+
+```bash
+curl -X POST "https://eu1-assistant.doofinder.com/api/v1/messages" \
+  -H "Authorization: Token eu1-ab46030xza33960aac71a10248489b6c26172f07" \
+  -H "Content-Type: application/json" \
+  --max-time 35 \
+  -d '{
+    "message": "which ones are the lightest?",
+    "hashid": "d8fdeab7fce96a19d3fc7b0ca7a1e98b",
+    "conversation_id": "1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed",
+    "user_id": "9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b",
+    "session_id": "54c0fbf0c99f8c0a7851889ca6e97577"
+  }'
+```
+
+---
+
+## Key concepts
+
+### Identifiers
+
+| Field | If you don't send a usable one | In a running conversation |
+| --- | --- | --- |
+| `conversation_id` | The message starts a new conversation | Continues it |
+| `user_id` | You get a new one | Keeps the one of its first message |
+| `session_id` | You get a new one | Changes to the one of each message |
+
+<Note>
+  Always store the `conversation_id` of the last response, even if you sent one. A conversation expires after 60 minutes without messages. A message sent to an expired or unknown conversation doesn't fail: it starts a new one, with a new id.
+</Note>
+
+### Context of each message
+
+Any message can start a new conversation, so send its context every time and not only when it changes:
+
+- `search.price_name`: the price list of the shopper.
+- `search.override_params`: Search API parameters for every search. They only count in the message that starts the conversation.
+- `product_context`: the product page the shopper is on. Leave it out on other pages.
+- `user_context`: the page the shopper is on, and their last searches and visits. Send public pages only.
+
+### Suggestions
+
+When the shopper picks a suggestion, send its text unchanged as the first message. If your store gave it a custom result, that is the answer.
+
+### The shopper's device
+
+Forward the shopper's `User-Agent` header. The devices in your statistics come from it.
+
+### Contact form
+
+When `attachments.contact_form` is `true`, show a form with an email, a subject and a message. Send it as the next message, with the form's text in `message` and the rest in `contact`. Your store receives it by email, with the last messages of the conversation.
+
+---
+
+## Timeouts and retries
+
+Most answers arrive in a few seconds. The API waits 25 seconds at most for an answer, and loading its products can take a few more. Set your client's timeout to **35 seconds** to cover the slowest cases.
+
+| Status | Retry? | What to do |
+| --- | --- | --- |
+| `408` | No | The assistant is still working. Read the conversation to get its answer. |
+| `409` | Later | The conversation is answering another message. Wait for that answer. |
+| `429` | Later | Wait the seconds of `Retry-After`. |
+| `500` | Once | A `POST` can store the message before it fails, so a retry can send it twice. |
+| `503` | Later | Your key couldn't be checked. Nothing was done. |
+
+Check that your HTTP client doesn't retry on its own.
+
+## Rate limits
+
+You can send **1,000 requests an hour** from each IP address. The four endpoints and all your shoppers share this limit, because the requests come from your server.
+
+Keep the suggestions and the product questions on your server for some minutes. If you ask for them on every page view, you can use up the limit and block your shoppers' messages.
+
+## Errors
+
+Every error has the same shape. Check the `code` in your integration, because the `message` can change:
+
+```json
+{
+  "error": {
+    "code": "invalid_params",
+    "message": "Invalid request parameters",
+    "details": { "hashid": ["can't be blank"] }
+  }
+}
+```
+
+Each endpoint's page lists its codes. A 502, 503 or 504 can also come from the network in front of the API, without that object.
+
+If the assistant can't produce an answer, you usually get a 200 with an apology in `response`, to show to the shopper.
+
+## Changes in the API
+
+New keys in a response and new error codes can be added without a new version. Ignore the ones you don't know.
+
+## Data
+
+Doofinder keeps the questions, the answers and the products shown for 6 months, and the identifiers and the device for 24 months. To learn how the AI Assistant handles data, see the [AI Assistant FAQ](https://support.doofinder.com/faq/ai-assistant).

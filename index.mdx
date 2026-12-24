@@ -50,6 +50,13 @@ Doofinder provides a suite of APIs to power search, personalization, and analyti
   >
     Retrieve search results for category listing pages, with your merchandising rules applied.
   </Card>
+  <Card
+    title="AI Assistant API"
+    icon="comments"
+    href="/assistant-api/overview"
+  >
+    Send your shoppers' messages to the AI Assistant and get answers with products.
+  </Card>
 </CardGroup>
 
 ## Architecture Overview
@@ -71,6 +78,7 @@ Each API uses a different subdomain pattern:
 | Stats API | `https://{zone}-api.doofinder.com` |
 | Recommendations API | `https://{zone}-recommendations.doofinder.com` |
 | Category Pages API | `https://{zone}-category-pages.doofinder.com` |
+| AI Assistant API | `https://{zone}-assistant.doofinder.com` |
 
 <Note>
   Your search zone is shown in the [Doofinder Admin Panel](https://admin.doofinder.com). The zone prefix on API keys (e.g. `eu1-ab46030x...`) is optional — the zone is determined by the hostname you call.
@@ -99,6 +107,13 @@ curl -X POST "https://eu1-recommendations.doofinder.com/api/widget/{widget_id}" 
   -d '{"current_url": "https://shop.example.com/products/shoes"}'
 ```
 
+```bash AI Assistant API
+curl -X POST "https://eu1-assistant.doofinder.com/api/v1/messages" \
+  -H "Authorization: Token eu1-ab46030xza33960aac71a10248489b6c26172f07" \
+  -H "Content-Type: application/json" \
+  -d '{"message": "do you have running shoes?", "hashid": "{hashid}"}'
+```
+
 </CodeGroup>
 
 See the full [Authentication guide](/introduction/authentication) for JWT tokens and zone-specific key formats.
@@ -109,10 +124,13 @@ See the full [Authentication guide](/introduction/authentication) for JWT tokens
 |------|---------|
 | `400` | Bad Request — invalid parameters |
 | `401` | Unauthorized — missing or invalid API key |
-| `403` | Forbidden — access denied (IP or origin blocked) |
+| `403` | Forbidden — access denied (IP or origin blocked, or AI Assistant not available in the account) |
 | `404` | Not Found — resource does not exist |
-| `413` | Payload Too Large — request body exceeds 8 MB |
-| `422` | Unprocessable Entity — batch size exceeds 100 items |
-| `429` | Too Many Requests — rate limit exceeded (20 req/s) |
+| `408` | Request Timeout — the AI Assistant took too long to answer |
+| `409` | Conflict — the conversation is answering another message (AI Assistant API) |
+| `413` | Payload Too Large — request body exceeds 8 MB (1 MB in the AI Assistant API) |
+| `421` | Misdirected Request — the API key belongs to another zone (AI Assistant API) |
+| `422` | Unprocessable Entity — batch size exceeds 100 items, or contact form not offered (AI Assistant API) |
+| `429` | Too Many Requests — rate limit exceeded (20 req/s, or 1,000 requests an hour in the AI Assistant API) |
 
 See the [Error Reference](/introduction/errors) for full details.

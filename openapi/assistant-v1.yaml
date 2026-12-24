@@ -1,0 +1,1227 @@
+# This file is published as it is, comments included. Keep internal names and details out of it.
+openapi: 3.0.0
+info:
+  title: AI Assistant API
+  contact:
+    name: Doofinder Support
+    url: "https://docs.doofinder.com/"
+  version: "1.0"
+  description: |
+    The AI Assistant API lets you build your own interface for Doofinder's AI Assistant. Send a shopper's message, and get the answer with its products in a single JSON response.
+
+    # Endpoint
+
+    Send requests with `https` to the host of the zone your store lives in: `https://{search_zone}-assistant.doofinder.com`, where `{search_zone}` is `eu1`, `us1` or `ap1`.
+
+    # Authentication
+
+    Send your Doofinder API key in every request, as `Authorization: Token <api_key>`.
+
+    Call this API from your server only. The key can also manage your account through the other Doofinder APIs, so never send it to the shopper's browser.
+
+    # Errors
+
+    Every error of the API has the same shape: an `error` object with `code`, `message` and `details`. Check the `code`, because the `message` can change. A 502, 503 or 504 can also come from the network in front of the API, without that object.
+
+    # Changes
+
+    New keys in a response and new error codes can be added without a new version. Ignore the ones you don't know.
+  termsOfService: "https://www.doofinder.com/es/terms-and-conditions"
+  x-logo:
+    url: "https://admin.doofinder.com/images/logo.svg"
+    backgroundColor: "#33268C"
+    altText: "Doofinder AI Assistant"
+servers:
+  - url: https://{search_zone}-assistant.doofinder.com
+    variables:
+      search_zone:
+        enum:
+          - eu1
+          - us1
+          - ap1
+        default: eu1
+        description: Zone your store lives in.
+security:
+  - api_token: []
+tags:
+  - name: Assistant
+    x-group: AI Assistant
+    description: Conversations with the AI Assistant, and the questions and suggestions to start them.
+
+paths:
+  /api/v1/messages:
+    post:
+      tags:
+        - Assistant
+      operationId: send_message
+      summary: Send a message
+      description: |
+        Sends a shopper's message and waits for the answer. Leave `conversation_id` out to start a conversation, and send back the one you get to continue it.
+
+        **Always store the `conversation_id` of the response.** It can differ from the one you sent: if that one is malformed, unknown, expired or out of your key's reach, the message starts a new conversation. A conversation expires after 60 minutes without messages, and it can be lost earlier. Reading it doesn't keep it alive.
+
+        **Store the `user_id` and the `session_id` too**, and send them in every message. The store's statistics use them to follow the shopper and their session.
+
+        The `session_id` can change over time, for example when the shopper buys something and your store starts a new session. When it does, send the new one in the next message, and keep using it from then on. If the response has a different `session_id` from the one you stored, replace yours. Otherwise, the statistics mix sessions or split them.
+
+        **Timeouts.** Most answers arrive in a few seconds. The API waits 25 seconds at most for an answer, and loading its products can take a few more. Set your client's timeout to 35 seconds to cover the slowest cases.
+
+        **One message at a time.** While a conversation answers a message, another one gets a 409.
+
+        **Failed answers.** If the assistant can't produce an answer, you usually get a 200 whose `response` is an apology in English, to show to the shopper.
+
+        **Suggestions with a custom result.** If the first message of a conversation is the text of one of the store's suggestions (`GET /api/v1/suggestions`) and that suggestion has a custom result, the answer is the text and the products saved in it. Send the suggestion's text unchanged.
+
+        There is no test mode: every message is a real conversation, and shows up in the store's chat logs.
+      parameters:
+        - name: User-Agent
+          in: header
+          required: false
+          description: |
+            The shopper's `User-Agent`. The device in the store's statistics comes from it.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MessageRequest"
+            examples:
+              first_message:
+                summary: Start a conversation
+                value:
+                  message: do you have running shoes?
+                  hashid: d8fdeab7fce96a19d3fc7b0ca7a1e98b
+              next_message:
+                summary: Continue it from a product page
+                value:
+                  message: do they come in red?
+                  hashid: d8fdeab7fce96a19d3fc7b0ca7a1e98b
+                  conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                  user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
+                  session_id: 54c0fbf0c99f8c0a7851889ca6e97577
+                  search:
+                    price_name: retail
+                  product_context:
+                    dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                  user_context:
+                    page_url: https://shop.example.com/products/trail-runner-3
+                    searches:
+                      - query: trail shoes
+                        filter:
+                          brand:
+                            - Acme
+                        timestamp: "2026-09-11T13:30:00Z"
+                    visits:
+                      - url: https://shop.example.com/products/trail-runner-2
+                        title: Trail Runner 2
+                        timestamp: "2026-09-11T13:31:00Z"
+              contact_form:
+                summary: Submit the contact form
+                value:
+                  message: My order arrived with a broken lace. Can you send me another?
+                  hashid: d8fdeab7fce96a19d3fc7b0ca7a1e98b
+                  conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                  contact:
+                    email: shopper@example.com
+                    subject: Broken lace
+      responses:
+        "200":
+          description: The answer.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessageResponse"
+              examples:
+                search:
+                  summary: An answer with products
+                  value:
+                    message_id: 7c4a1f2e-3b5d-4e6f-8a90-1b2c3d4e5f60
+                    response: Yes, we have running shoes in stock.
+                    conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                    user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
+                    session_id: 54c0fbf0c99f8c0a7851889ca6e97577
+                    created_at: "2026-09-11T13:36:34Z"
+                    attachments:
+                      conversation_hints:
+                        - Do you have trail models?
+                        - Which ones are the lightest?
+                      context_url: null
+                      relevant_products:
+                        - dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                          title: Trail Runner 3
+                          image_link: https://cdn.example.com/tr3.jpg
+                          link: https://shop.example.com/products/trail-runner-3
+                          price: 119.0
+                          best_price: 99.0
+                          discount: 17
+                      search:
+                        query: running shoes
+                        filter:
+                          best_price:
+                            lte: 100
+                        exclude:
+                          - d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                        sort: []
+                        price_name: retail
+                        relevant_query: false
+                      comparison: null
+                      contact_form: false
+                comparison:
+                  summary: An answer that compares products
+                  value:
+                    message_id: 2d5b8e90-6a1c-4f3e-9b7d-8c0a1b2c3d4e
+                    response: Both are good for trails. The Trail Runner 3 is lighter.
+                    conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                    user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
+                    session_id: 54c0fbf0c99f8c0a7851889ca6e97577
+                    created_at: "2026-09-11T13:38:02Z"
+                    attachments:
+                      conversation_hints: []
+                      context_url: null
+                      relevant_products: []
+                      search: null
+                      comparison:
+                        fields_order:
+                          - brand
+                          - weight
+                        field_labels:
+                          - Brand
+                          - Weight
+                        products:
+                          - dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                            title: Trail Runner 3
+                            image_link: https://cdn.example.com/tr3.jpg
+                            link: https://shop.example.com/products/trail-runner-3
+                            price: 119.0
+                            best_price: 99.0
+                            discount: 17
+                            has_variants: true
+                            brand: Acme
+                            weight: "240"
+                          - dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@e4da3b7fbbce2345d7772b0674a318d5
+                            title: Mountain Pro
+                            image_link: https://cdn.example.com/mp.jpg
+                            link: https://shop.example.com/products/mountain-pro
+                            price: 135.0
+                            best_price: null
+                            discount: null
+                            has_variants: false
+                            brand: Peak
+                            weight: null
+                      contact_form: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ProductNotAvailable"
+        "404":
+          description: |
+            - `hashid_not_found`: the `hashid` is unknown, or your key doesn't reach it. It can also mean that the search engine couldn't be read. If the `hashid` is right, try again later.
+            - `chat_not_found`: the `hashid` is right, but its store has no assistant set up. It can also mean that the store couldn't be read.
+            - `conversation_not_found`: the conversation ended while a contact form was being sent.
+            - `not_found`: the path or the method is wrong.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                hashid_not_found:
+                  $ref: "#/components/examples/hashid_not_found"
+                chat_not_found:
+                  $ref: "#/components/examples/chat_not_found"
+                conversation_not_found:
+                  $ref: "#/components/examples/conversation_not_found"
+                not_found:
+                  $ref: "#/components/examples/not_found"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "408":
+          description: |
+            `timeout`: the assistant took too long to answer.
+
+            **Don't send the message again**, and check that your HTTP client doesn't do it on its own. The assistant keeps working on it, so the answer can still arrive: read the conversation with `GET /api/v1/messages` to get it. Meanwhile, another message gets a 409.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                timeout:
+                  value:
+                    error:
+                      code: timeout
+                      message: The assistant took too long to answer
+                      details: {}
+        "409":
+          description: |
+            `conversation_busy`: the conversation is still answering another message. This one isn't stored. Wait for that answer before you send it again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                conversation_busy:
+                  value:
+                    error:
+                      code: conversation_busy
+                      message: The conversation is answering another message
+                      details: {}
+        "413":
+          description: |
+            `payload_too_large`: the body is over 1 MB. A JSON with a lot of small values can be refused from about 700 KB.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                payload_too_large:
+                  value:
+                    error:
+                      code: payload_too_large
+                      message: The request body is too large
+                      details: {}
+        "421":
+          $ref: "#/components/responses/WrongZone"
+        "422":
+          description: |
+            `contact_not_allowed`: the last answer didn't offer a contact form, or the conversation has already sent one. Nothing is stored.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                contact_not_allowed:
+                  value:
+                    error:
+                      code: contact_not_allowed
+                      message: The conversation did not offer a contact form, or already sent one
+                      details: {}
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "500":
+          description: |
+            - `assistant_error`: the assistant failed while it was answering. The message can stay in the conversation, so send it again once at most.
+            - `conversation_unavailable`: the conversation couldn't be started. Nothing is stored, so you can send the message again.
+            - `internal_error`: the request failed. Send it again once at most.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                assistant_error:
+                  value:
+                    error:
+                      code: assistant_error
+                      message: The assistant could not answer the message
+                      details: {}
+                conversation_unavailable:
+                  value:
+                    error:
+                      code: conversation_unavailable
+                      message: The conversation could not be started
+                      details: {}
+                internal_error:
+                  $ref: "#/components/examples/internal_error"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    get:
+      tags:
+        - Assistant
+      operationId: get_conversation
+      summary: Get a conversation
+      description: |
+        Returns the messages of a conversation, oldest first, and the attachments of its last answer. It never creates a conversation, and doesn't keep it alive.
+
+        If the last message is the shopper's, its answer hasn't arrived yet, and the attachments are still the ones of the previous answer.
+
+        Treat the `conversation_id` as a secret: anyone with it and a key that reaches its search engine can read the conversation.
+      parameters:
+        - name: conversation_id
+          in: query
+          required: true
+          description: The `conversation_id` of the last response.
+          schema:
+            type: string
+            format: uuid
+            example: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+      responses:
+        "200":
+          description: The conversation.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationResponse"
+              example:
+                conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                messages:
+                  - message_id: 3e9a7c10-2f4b-4d8e-9a1c-5b6d7e8f9a0b
+                    role: user
+                    response: do you have running shoes?
+                    created_at: "2026-09-11T13:36:31Z"
+                  - message_id: 7c4a1f2e-3b5d-4e6f-8a90-1b2c3d4e5f60
+                    role: bot
+                    response: Yes, we have running shoes in stock.
+                    created_at: "2026-09-11T13:36:34Z"
+                attachments:
+                  conversation_hints:
+                    - Do you have trail models?
+                    - Which ones are the lightest?
+                  context_url: null
+                  relevant_products:
+                    - dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                      title: Trail Runner 3
+                      image_link: https://cdn.example.com/tr3.jpg
+                      link: https://shop.example.com/products/trail-runner-3
+                      price: 119.0
+                      best_price: 99.0
+                      discount: 17
+                  search:
+                    query: running shoes
+                    filter:
+                      best_price:
+                        lte: 100
+                    exclude:
+                      - d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+                    sort: []
+                    price_name: retail
+                    relevant_query: false
+                  comparison: null
+                  contact_form: false
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ProductNotAvailable"
+        "404":
+          description: |
+            - `conversation_not_found`: the conversation doesn't exist, has expired, or belongs to a search engine that your key doesn't reach. Send a message to start a new one.
+            - `not_found`: the path or the method is wrong.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                conversation_not_found:
+                  $ref: "#/components/examples/conversation_not_found"
+                not_found:
+                  $ref: "#/components/examples/not_found"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "421":
+          $ref: "#/components/responses/WrongZone"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/product-questions:
+    get:
+      tags:
+        - Assistant
+      operationId: get_product_questions
+      summary: Get product questions
+      description: |
+        Returns the questions that shoppers may ask about a product, generated with AI, to offer them on its page. They are in the language of the search engine.
+
+        Send one of these:
+
+        - **A `dfid`.** It names one product exactly, so prefer it. The `url` and the `hashid` are ignored, but a malformed one is still a 400.
+        - **A `url` and a `hashid`.** The match is approximate and ignores the domain, so it can find no product, or another one. The URL of a category, a collection, a search or a blog never matches.
+
+        An empty list is a normal answer: the product has no questions or wasn't found, the store has them turned off, or they couldn't be read. Show nothing.
+
+        All your requests share the rate limit. Keep the answers on your server for some minutes instead of asking on every page view.
+      parameters:
+        - name: dfid
+          in: query
+          required: false
+          description: |
+            Doofinder id of the product, with the form `{hashid}@{index}@{id}`. Required without a `url`.
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{32}@[a-z_]+@[^@]+$"
+            example: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
+        - name: url
+          in: query
+          required: false
+          description: URL of the product's page, with `http` or `https`. Required without a `dfid`.
+          schema:
+            type: string
+            maxLength: 2000
+        - name: hashid
+          in: query
+          required: false
+          description: Search engine to look the `url` up in. Required with a `url` and no `dfid`.
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{32}$"
+      responses:
+        "200":
+          description: The questions, or an empty list.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+              example:
+                - Are they waterproof?
+                - Do they run small?
+                - Are they good for long distances?
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ProductNotAvailable"
+        "404":
+          $ref: "#/components/responses/EngineNotFound"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "421":
+          $ref: "#/components/responses/WrongZone"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/suggestions:
+    get:
+      tags:
+        - Assistant
+      operationId: get_suggestions
+      summary: Get suggestions
+      description: |
+        Returns the suggestions that the store wrote for a search engine, to offer them before the shopper asks anything. There are three at most, in the store's order and in the language they were written in.
+
+        When the shopper picks one, send its text unchanged as the first message of a conversation. If the store gave it a custom result, that is the answer.
+
+        An empty list is a normal answer: the search engine has no suggestions, or they couldn't be read. Show nothing.
+
+        All your requests share the rate limit. Keep the answers on your server for some minutes instead of asking on every page view.
+      parameters:
+        - name: hashid
+          in: query
+          required: true
+          description: Search engine's unique id.
+          schema:
+            type: string
+            pattern: "^[a-f0-9]{32}$"
+            example: d8fdeab7fce96a19d3fc7b0ca7a1e98b
+      responses:
+        "200":
+          description: |
+            The suggestions, or an empty list. They are free text: escape them before you show them as HTML.
+          content:
+            application/json:
+              schema:
+                type: array
+                maxItems: 3
+                items:
+                  type: string
+              example:
+                - Show me running shoes
+                - Gifts for under 50 €
+                - Which shoes are best for trails?
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ProductNotAvailable"
+        "404":
+          $ref: "#/components/responses/EngineNotFound"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "421":
+          $ref: "#/components/responses/WrongZone"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    api_token:
+      type: apiKey
+      name: Authorization
+      in: header
+      description: |
+        Doofinder API key. The `Token` prefix is part of the header value, so enter it too — the field is sent verbatim as:
+
+            Authorization: Token <api_key>
+      x-default: Token <your_api_key>
+
+  schemas:
+    MessageRequest:
+      title: Message request
+      type: object
+      description: Keys that aren't listed here are ignored.
+      required:
+        - message
+        - hashid
+      properties:
+        message:
+          type: string
+          minLength: 1
+          maxLength: 4000
+          description: The shopper's message. With `contact`, the body of the contact form.
+        hashid:
+          type: string
+          pattern: "^[a-f0-9]{32}$"
+          description: |
+            Search engine's unique id, in lowercase. The assistant searches in this engine and answers in its language. A conversation keeps the engine of its first message.
+        conversation_id:
+          type: string
+          description: |
+            Conversation to continue, a UUID. Without a usable one, the message starts a new conversation.
+
+            If you continue a conversation with a `session_id` other than the one of the last response, the conversation changes to the new one, as long as it is valid (32 hexadecimal characters). If it isn't, you get a new one in the response.
+        user_id:
+          type: string
+          description: |
+            Your id for the shopper, a UUID. Without a usable one, you get a new one. A conversation keeps the one of its first message.
+        session_id:
+          type: string
+          description: |
+            Id of the shopper's session, 32 hexadecimal characters. Without a usable one, you get a new one, which becomes the conversation's session. Send back the one of the last response, unless you want to change it.
+        search:
+          type: object
+          description: |
+            How the assistant searches. Send it in every message, because any of them can start a new conversation.
+          properties:
+            price_name:
+              type: string
+              description: |
+                Price list of the products, from this message on. Without it, the conversation keeps the one it had. If its name is a currency code in capitals, alone or followed by `_` and digits (`EUR`, `EUR_9`), the answers write their amounts in that currency.
+            override_params:
+              type: object
+              additionalProperties: true
+              description: |
+                Search API parameters, such as `filter` or `indices`, to merge into every search of the assistant. **They only count in the message that starts the conversation**: later ones are ignored.
+              example:
+                filter:
+                  brand:
+                    - Acme
+        platform:
+          type: object
+          description: |
+            Lets the assistant look up the shopper's orders. You have to pass a Shopify token. Ask our [support team](https://support.doofinder.com/pages/contact-us.html) for more information.
+          required:
+            - vendor
+            - token
+          properties:
+            vendor:
+              type: string
+              description: Use `shopify`.
+              example: shopify
+            token:
+              type: string
+              description: The Shopify token.
+        product_context:
+          type: object
+          description: |
+            The product page the shopper is on. Send it in every message sent from that page, and leave it out when the shopper leaves it. One of the two keys is enough. A product or a page that can't be read is ignored, without an error.
+          properties:
+            dfid:
+              type: string
+              description: |
+                Doofinder id of the product. The answer is based on the earlier messages about the same product, and a comparison always includes it, in the first place.
+            url:
+              type: string
+              description: |
+                URL of the page, which has to be public. The assistant reads the first 4,000 characters of its text, without running its JavaScript. A slow page delays the answer.
+        user_context:
+          type: object
+          description: |
+            What the shopper did before this message. The assistant uses it to understand vague requests, such as "like the ones I was looking at".
+
+            Send the last 10 searches and visits in every message: the ones already received are skipped. Send public pages only, never the ones of an account, a checkout or an order.
+
+            Unlike in the rest of the body, a wrong entry is a 400.
+          properties:
+            page_url:
+              type: string
+              maxLength: 2048
+              description: |
+                Absolute URL of the page the shopper is on, whatever it is. If the store has merchandising hints turned on, the campaigns of that page apply to this message.
+            searches:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                required:
+                  - query
+                  - timestamp
+                properties:
+                  query:
+                    type: string
+                    maxLength: 150
+                    description: What the shopper searched for. It can be empty if there is a `filter`.
+                  filter:
+                    type: object
+                    additionalProperties:
+                      $ref: "#/components/schemas/FilterValue"
+                    description: |
+                      Filters of the search, by field. Up to 1 KB as JSON.
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: When it happened, in ISO 8601 with a time zone offset.
+            visits:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                required:
+                  - url
+                  - timestamp
+                properties:
+                  url:
+                    type: string
+                    maxLength: 2048
+                    description: Absolute URL of the page.
+                  dfid:
+                    type: string
+                    maxLength: 200
+                    description: Doofinder id of the product, if it was a product page.
+                  title:
+                    type: string
+                    maxLength: 150
+                    description: Title of the page.
+                  timestamp:
+                    type: string
+                    format: date-time
+                    description: When it happened, in ISO 8601 with a time zone offset.
+        contact:
+          type: object
+          description: |
+            Submits the contact form that the last answer offered (`contact_form`), with its body in `message`. A conversation can send one.
+
+            The store gets an email with the shopper's address, the subject, the message, the `url` of the `product_context` and the last 20 messages of the conversation. It needs a contact email in the admin panel. The response confirms that the email was sent, or asks the shopper to try again.
+          required:
+            - email
+            - subject
+          properties:
+            email:
+              type: string
+              format: email
+              description: The shopper's email address.
+            subject:
+              type: string
+              maxLength: 150
+              description: Subject of the message.
+
+    FilterValue:
+      title: Filter value
+      description: A list of values, or a range with at least one limit.
+      oneOf:
+        - title: Values
+          type: array
+          items:
+            oneOf:
+              - type: string
+              - type: number
+              - type: boolean
+        - title: Range
+          type: object
+          minProperties: 1
+          additionalProperties: false
+          properties:
+            gte:
+              description: Greater than or equal to. A number or a string.
+              oneOf:
+                - type: number
+                - type: string
+            gt:
+              description: Greater than. A number or a string.
+              oneOf:
+                - type: number
+                - type: string
+            lte:
+              description: Less than or equal to. A number or a string.
+              oneOf:
+                - type: number
+                - type: string
+            lt:
+              description: Less than. A number or a string.
+              oneOf:
+                - type: number
+                - type: string
+
+    MessageResponse:
+      title: Message response
+      type: object
+      description: Every key is always present.
+      required:
+        - message_id
+        - response
+        - conversation_id
+        - user_id
+        - session_id
+        - created_at
+        - attachments
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          description: Id of the answer.
+        response:
+          type: string
+          description: |
+            The answer, as plain text in the language of the search engine. Escape it before you show it as HTML.
+        conversation_id:
+          type: string
+          format: uuid
+          description: Id of the conversation. Store it and send it in the next message.
+        user_id:
+          type: string
+          format: uuid
+          description: Id of the shopper in this conversation. Send it in the next message.
+        session_id:
+          type: string
+          description: Id of the shopper's session. Send it in the next message.
+        created_at:
+          type: string
+          format: date-time
+          description: When the answer was created, in UTC.
+        attachments:
+          $ref: "#/components/schemas/Attachments"
+
+    ConversationResponse:
+      title: Conversation
+      type: object
+      description: Every key is always present.
+      required:
+        - conversation_id
+        - messages
+        - attachments
+      properties:
+        conversation_id:
+          type: string
+          format: uuid
+          description: Id of the conversation.
+        messages:
+          type: array
+          description: All the messages, oldest first.
+          items:
+            $ref: "#/components/schemas/ConversationMessage"
+        attachments:
+          $ref: "#/components/schemas/Attachments"
+
+    ConversationMessage:
+      title: Conversation message
+      type: object
+      required:
+        - message_id
+        - role
+        - response
+        - created_at
+      properties:
+        message_id:
+          type: string
+          format: uuid
+          description: Id of the message. For an answer, the one you got when you sent the message.
+        role:
+          type: string
+          enum:
+            - user
+            - bot
+          description: Who wrote it, the shopper (`user`) or the assistant (`bot`).
+        response:
+          type: string
+          description: Text of the message, also for the shopper's.
+        created_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the message was created, in UTC.
+
+    Attachments:
+      title: Attachments
+      type: object
+      description: |
+        What comes with an answer. Every key is always present, though it can be empty or `null`. Only one of `search` and `comparison` can have a value.
+      required:
+        - conversation_hints
+        - context_url
+        - relevant_products
+        - search
+        - comparison
+        - contact_form
+      properties:
+        conversation_hints:
+          type: array
+          description: |
+            Two or three short messages, written as if by the shopper, to offer as the next message. Empty if the store doesn't have them turned on.
+          items:
+            type: string
+        context_url:
+          type: string
+          nullable: true
+          description: |
+            Page of the store's content that the answer is mainly based on. The store's owner has to configure it first, in the AI Assistant's **Knowledge base** section of the Admin Panel: it is the address of a URL source, or the **URL for info button** of a text or a file. It is `null` if the answer isn't based on that content, or if its source has no URL.
+        relevant_products:
+          type: array
+          description: |
+            Products the answer is about, usually up to 30, in the order to show them. The ones that aren't in the catalog are left out, so there can be fewer than the answer mentions. When you get a conversation, they are read again from today's catalog.
+          items:
+            $ref: "#/components/schemas/Product"
+        search:
+          $ref: "#/components/schemas/AnswerSearch"
+        comparison:
+          $ref: "#/components/schemas/Comparison"
+        contact_form:
+          type: boolean
+          description: |
+            Whether the answer offers a contact form to write to the store. Show a form with an email, a subject and a message, and send it with `contact`.
+
+    Product:
+      title: Product
+      type: object
+      required:
+        - dfid
+        - title
+        - image_link
+        - link
+        - price
+        - best_price
+        - discount
+      properties:
+        dfid:
+          type: string
+          nullable: true
+          description: Doofinder id of the product.
+        title:
+          type: string
+          nullable: true
+          description: Title of the product.
+        image_link:
+          type: string
+          nullable: true
+          description: URL of its image.
+        link:
+          type: string
+          nullable: true
+          description: URL of its page.
+        price:
+          type: number
+          nullable: true
+          description: |
+            Regular price. It is `null` if the catalog has none, or has it in a format that isn't a number, such as `119,00`.
+        best_price:
+          type: number
+          nullable: true
+          description: Final price in the price list of the message.
+        discount:
+          type: integer
+          nullable: true
+          minimum: 1
+          description: Discount between the two prices, as a whole percentage. `null` if there is none.
+
+    AnswerSearch:
+      title: Search
+      type: object
+      nullable: true
+      description: |
+        The search that the assistant made to Doofinder's [Search API](https://docs.doofinder.com/search-api/overview) to find the products of the answer. If it made several, it is the one that fits the answer best. Use it to repeat the search with that API and get its full results, with pagination. Leave `exclude` out to get the products of the answer too.
+
+        It is `null` if there is none to show, even if the answer has products. The results can differ from the ones the assistant got.
+      required:
+        - query
+        - filter
+        - exclude
+        - sort
+        - price_name
+        - relevant_query
+      properties:
+        query:
+          type: string
+          description: Text of the search. Empty if it only has filters.
+        filter:
+          type: object
+          description: Filters of the search, by field.
+          additionalProperties:
+            $ref: "#/components/schemas/FilterValue"
+        exclude:
+          type: array
+          description: |
+            `dfid` of the products that the answer already shows, so that you don't repeat them if you run the search.
+
+            The Search API takes `exclude` grouped by field, so send this list as `{"exclude": {"dfid": [...]}}`.
+          items:
+            type: string
+        sort:
+          type: array
+          description: Sorting of the search, by order of priority. Each entry has one field.
+          items:
+            type: object
+            additionalProperties:
+              type: string
+              enum:
+                - asc
+                - desc
+        price_name:
+          type: string
+          nullable: true
+          description: Price list of the search.
+        relevant_query:
+          type: boolean
+          description: Whether the search is a very good match for the products of the answer.
+
+    Comparison:
+      title: Comparison
+      type: object
+      nullable: true
+      description: |
+        A comparison of products. It is `null` if the answer doesn't compare any, or if the comparison couldn't be made. When you get a conversation, it keeps the prices it was made with.
+      required:
+        - fields_order
+        - field_labels
+        - products
+      properties:
+        fields_order:
+          type: array
+          description: Compared fields, in the order to show them, with their names in the catalog.
+          items:
+            type: string
+        field_labels:
+          type: array
+          description: |
+            Labels to show for those fields, in the same order. The two lists have the same length.
+          items:
+            type: string
+        products:
+          type: array
+          maxItems: 5
+          description: Compared products.
+          items:
+            $ref: "#/components/schemas/ComparedProduct"
+
+    ComparedProduct:
+      title: Compared product
+      description: |
+        A product, plus a key for each field of `fields_order`, always present. Its value is the one in the catalog, or `null`: it can be of any type, and numbers can come as strings. The keys listed here win over a field with the same name.
+      allOf:
+        - $ref: "#/components/schemas/Product"
+        - type: object
+          additionalProperties: true
+          required:
+            - has_variants
+          properties:
+            has_variants:
+              type: boolean
+              description: Whether the product has variants, such as sizes or colors.
+
+    Error:
+      title: Error
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - details
+          properties:
+            code:
+              type: string
+              description: What went wrong. Use this one in your code.
+            message:
+              type: string
+              description: Explanation for people. It can change.
+            details:
+              type: object
+              additionalProperties: true
+              description: More about the error, or an empty object.
+
+  responses:
+    BadRequest:
+      description: |
+        - `invalid_params`: a parameter is wrong or missing. `details` has the errors of each one, and follows the structure of the request. If a field you sent "can't be blank", check that the `Content-Type` is `application/json`.
+        - `malformed_request`: the body isn't valid JSON, or the URL can't be read. In rare cases it comes with another 4xx status.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            invalid_params:
+              value:
+                error:
+                  code: invalid_params
+                  message: Invalid request parameters
+                  details:
+                    hashid:
+                      - can't be blank
+            malformed_request:
+              value:
+                error:
+                  code: malformed_request
+                  message: The request's body, query string or path is malformed
+                  details: {}
+    Unauthorized:
+      description: |
+        `unauthorized`: there is no API key, or it is wrong or belongs to a deactivated user.
+      headers:
+        WWW-Authenticate:
+          description: The `Token` authentication scheme.
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              value:
+                error:
+                  code: unauthorized
+                  message: Missing or invalid API key
+                  details: {}
+    ProductNotAvailable:
+      description: |
+        `product_not_available`: the account of the store doesn't have the AI Assistant, or its service is stopped, because of a pending payment or, in some plans, the usage limit. A change can take up to 10 minutes to apply.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            product_not_available:
+              value:
+                error:
+                  code: product_not_available
+                  message: The store's account doesn't have the AI Assistant, or its service is stopped
+                  details: {}
+    EngineNotFound:
+      description: |
+        - `hashid_not_found`: the search engine is unknown, or your key doesn't reach it. It can also mean that it couldn't be read. If the `hashid` is right, try again later.
+        - `chat_not_found`: the search engine is right, but its store has no assistant set up. It can also mean that the store couldn't be read.
+        - `not_found`: the path or the method is wrong.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            hashid_not_found:
+              $ref: "#/components/examples/hashid_not_found"
+            chat_not_found:
+              $ref: "#/components/examples/chat_not_found"
+            not_found:
+              $ref: "#/components/examples/not_found"
+    NotAcceptable:
+      description: |
+        `not_acceptable`: the `Accept` header doesn't take JSON.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            not_acceptable:
+              value:
+                error:
+                  code: not_acceptable
+                  message: "The API only answers JSON: accept application/json"
+                  details: {}
+    WrongZone:
+      description: |
+        `wrong_zone`: your API key belongs to another zone. `details.hosts` lists the hosts to use.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            wrong_zone:
+              value:
+                error:
+                  code: wrong_zone
+                  message: The API key belongs to another zone, use one of the hosts listed
+                  details:
+                    hosts:
+                      - us1-assistant.doofinder.com
+    RateLimitExceeded:
+      description: |
+        `rate_limit_exceeded`: too many requests from your server's IP address. Wait the seconds of `Retry-After`, which are also in `details.retry_after`.
+
+        The limit is 1,000 requests an hour. The four endpoints and all your shoppers share it, because the requests come from your server. An address that sends 30 wrong API keys in 10 minutes also gets this error for a while.
+      headers:
+        Retry-After:
+          description: Seconds to wait before the next request.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            rate_limit_exceeded:
+              value:
+                error:
+                  code: rate_limit_exceeded
+                  message: Rate limit exceeded
+                  details:
+                    retry_after: 1800
+    InternalError:
+      description: |
+        `internal_error`: the request failed. You can send it again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal_error:
+              $ref: "#/components/examples/internal_error"
+    ServiceUnavailable:
+      description: |
+        `service_unavailable`: your API key couldn't be checked. Nothing was done, so send the request again later.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            service_unavailable:
+              value:
+                error:
+                  code: service_unavailable
+                  message: A service this request needs is unavailable
+                  details: {}
+
+  examples:
+    hashid_not_found:
+      value:
+        error:
+          code: hashid_not_found
+          message: Unknown hashid
+          details: {}
+    chat_not_found:
+      value:
+        error:
+          code: chat_not_found
+          message: No chat is configured for this hashid
+          details: {}
+    conversation_not_found:
+      value:
+        error:
+          code: conversation_not_found
+          message: Unknown conversation
+          details: {}
+    not_found:
+      value:
+        error:
+          code: not_found
+          message: Unknown path or method
+          details: {}
+    internal_error:
+      value:
+        error:
+          code: internal_error
+          message: Internal error
+          details: {}

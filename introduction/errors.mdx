@@ -29,6 +29,20 @@ Validation errors include a `details` object with field-level messages:
 }
 ```
 
+### AI Assistant API
+
+In the AI Assistant API, `error` is an object. Check its `code`, because the `message` can change:
+
+```json
+{
+  "error": {
+    "code": "invalid_params",
+    "message": "Invalid request parameters",
+    "details": { "hashid": ["can't be blank"] }
+  }
+}
+```
+
 ---
 
 ## HTTP Status Codes
@@ -76,6 +90,8 @@ The request `Origin`/`Referer` is not in the store's allowed domains list.
 ```
 The client IP is on the store's blocklist.
 
+**AI Assistant API:** the code `product_not_available` means that the store's account doesn't have the AI Assistant, or that its service is stopped.
+
 ---
 
 ### `404 Not Found`
@@ -93,11 +109,29 @@ The requested resource does not exist.
 
 ---
 
+### `408 Request Timeout`
+
+**AI Assistant API:** the assistant took too long to answer. Don't send the message again: the answer can still arrive, so read the conversation to get it.
+
+---
+
+### `409 Conflict`
+
+**AI Assistant API:** the conversation is still answering another message. Wait for that answer before you send the next message.
+
+---
+
 ### `413 Payload Too Large`
 
-The request body exceeds **8 MB**. This limit applies to all POST/PUT/PATCH requests.
+The request body exceeds **8 MB**. This limit applies to all POST/PUT/PATCH requests, except in the AI Assistant API, where it is **1 MB**.
 
 **Resolution:** Split large payloads into smaller batches. For bulk item operations, use batches of up to 100 items per request.
+
+---
+
+### `421 Misdirected Request`
+
+**AI Assistant API:** your API key belongs to another zone. `details.hosts` lists the hosts to use.
 
 ---
 
@@ -110,6 +144,8 @@ The request is well-formed but cannot be processed due to a semantic error.
 ```json
 { "error": "Unprocessable entity", "details": { "items": ["must have at most 100 items"] } }
 ```
+
+**AI Assistant API:** the code `contact_not_allowed` means that the last answer didn't offer a contact form, or that the conversation already sent one.
 
 ---
 
@@ -125,6 +161,8 @@ There is no penalty — wait one second before retrying. The limit resets automa
 
 **Best practice for bulk operations:** Use the `_bulk` endpoints instead of sending individual item requests in rapid succession.
 
+**AI Assistant API:** the limit is **1,000 requests an hour** from each IP address. Wait the seconds of the `Retry-After` header, which are also in `details.retry_after`.
+
 ---
 
 ## Rate Limits Summary
@@ -132,7 +170,9 @@ There is no penalty — wait one second before retrying. The limit resets automa
 | Limit | Value |
 |-------|-------|
 | Requests per second | 20 |
+| Requests per hour (AI Assistant API) | 1,000 |
 | Max request body size | 8 MB |
+| Max request body size (AI Assistant API) | 1 MB |
 | Max items per bulk request | 100 |
 | Max `query` length | 200 characters / 10 words |
 | Max `session_id` length | 32 characters |
@@ -147,3 +187,5 @@ There is no penalty — wait one second before retrying. The limit resets automa
 | `429` | Yes | Wait 1 second, then retry |
 | `500`, `502`, `503` | Yes | Exponential backoff |
 | `400`, `401`, `403`, `404`, `422` | No | Fix the request before retrying |
+
+The AI Assistant API has its own rules. For example, never retry a `408`, and retry a `500` once at most when you send a message. See [Timeouts and retries](/assistant-api/overview#timeouts-and-retries).
