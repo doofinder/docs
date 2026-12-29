@@ -212,6 +212,22 @@
             "pages": []
           }
         ]
+      },
+      {
+        "tab": "AI Assistant API",
+        "groups": [
+          {
+            "group": "Overview",
+            "pages": [
+              "assistant-api/overview"
+            ]
+          },
+          {
+            "group": "Endpoints",
+            "openapi": "openapi/assistant-v1.yaml",
+            "pages": []
+          }
+        ]
       }
     ]
   }
