@@ -60,13 +60,15 @@ paths:
 
         **Always store the `conversation_id` of the response.** It can differ from the one you sent: if that one is malformed, unknown, expired or out of your key's reach, the message starts a new conversation. A conversation expires after 60 minutes without messages, and it can be lost earlier. Reading it doesn't keep it alive.
 
-        **Store the `user_id` and the `session_id` too**, and send them in every message. The store's statistics use them to follow the shopper and their session.
+        **Send your own `user_id` and `session_id`, or none.** The store's statistics use them to follow the shopper and their session. If you have them, send them in every message, from the first one. If you don't, leave them out of every message, and don't send back the ones of the response: they can be made up for that response only, and the statistics would split the shopper's session. Without a `session_id`, the statistics can count all your shoppers of a day as one session.
 
-        The `session_id` can change over time, for example when the shopper buys something and your store starts a new session. When it does, send the new one in the next message, and keep using it from then on. If the response has a different `session_id` from the one you stored, replace yours. Otherwise, the statistics mix sessions or split them.
+        The `session_id` can change over time, for example when the shopper buys something and your store starts a new session. When it does, send the new one in the next message, and keep using it from then on.
 
         **Timeouts.** Most answers arrive in a few seconds. The API waits 25 seconds at most for an answer, and loading its products can take a few more. Set your client's timeout to 35 seconds to cover the slowest cases.
 
         **One message at a time.** While a conversation answers a message, another one gets a 409.
+
+        **Cancelling.** Send a `client_message_id` with the message to be able to cancel it with `DELETE /api/v1/messages/{client_message_id}`. Closing the connection doesn't cancel it: the assistant keeps answering, and the conversation is busy until it ends.
 
         **Failed answers.** If the assistant can't produce an answer, you usually get a 200 whose `response` is an apology in English, to show to the shopper.
 
@@ -93,6 +95,8 @@ paths:
                 value:
                   message: do you have running shoes?
                   hashid: d8fdeab7fce96a19d3fc7b0ca7a1e98b
+                  user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
+                  session_id: 54c0fbf0c99f8c0a7851889ca6e97577
               next_message:
                 summary: Continue it from a product page
                 value:
@@ -101,8 +105,10 @@ paths:
                   conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
                   user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
                   session_id: 54c0fbf0c99f8c0a7851889ca6e97577
+                  client_message_id: 5f0c2b8e-6a1d-4c3b-9e7f-2d4a6b8c0e1f
                   search:
                     price_name: retail
+                    currency: EUR
                   product_context:
                     dfid: d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
                   user_context:
@@ -123,6 +129,8 @@ paths:
                   message: My order arrived with a broken lace. Can you send me another?
                   hashid: d8fdeab7fce96a19d3fc7b0ca7a1e98b
                   conversation_id: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+                  user_id: 9f1e2a3b-4c5d-4e7f-8a9b-0c1d2e3f4a5b
+                  session_id: 54c0fbf0c99f8c0a7851889ca6e97577
                   contact:
                     email: shopper@example.com
                     subject: Broken lace
@@ -165,6 +173,8 @@ paths:
                           - d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
                         sort: []
                         price_name: retail
+                        query_name: match_and
+                        filter_execution: null
                         relevant_query: false
                       comparison: null
                       contact_form: false
@@ -243,6 +253,8 @@ paths:
             `timeout`: the assistant took too long to answer.
 
             **Don't send the message again**, and check that your HTTP client doesn't do it on its own. The assistant keeps working on it, so the answer can still arrive: read the conversation with `GET /api/v1/messages` to get it. Meanwhile, another message gets a 409.
+
+            If the shopper wants to try again, cancel the message first, and send it with a new `client_message_id`.
           content:
             application/json:
               schema:
@@ -256,7 +268,8 @@ paths:
                       details: {}
         "409":
           description: |
-            `conversation_busy`: the conversation is still answering another message. This one isn't stored. Wait for that answer before you send it again.
+            - `conversation_busy`: the conversation is still answering another message. This one isn't stored. Wait for that answer before you send it again, or cancel that message.
+            - `message_cancelled`: the message was cancelled before its answer arrived.
           content:
             application/json:
               schema:
@@ -267,6 +280,12 @@ paths:
                     error:
                       code: conversation_busy
                       message: The conversation is answering another message
+                      details: {}
+                message_cancelled:
+                  value:
+                    error:
+                      code: message_cancelled
+                      message: The message was cancelled
                       details: {}
         "413":
           description: |
@@ -334,7 +353,9 @@ paths:
       description: |
         Returns the messages of a conversation, oldest first, and the attachments of its last answer. It never creates a conversation, and doesn't keep it alive.
 
-        If the last message is the shopper's, its answer hasn't arrived yet, and the attachments are still the ones of the previous answer.
+        If the last message is the shopper's, its answer hasn't arrived yet, the assistant failed, or it is a contact form that was cancelled. The attachments are still the ones of the previous answer.
+
+        On a product page, send its `dfid` to get only what was asked about that product. The attachments are then the ones of the last answer about it. If nobody asked about it, you get a 200 without messages.
 
         Treat the `conversation_id` as a secret: anyone with it and a key that reaches its search engine can read the conversation.
       parameters:
@@ -346,6 +367,22 @@ paths:
             type: string
             format: uuid
             example: 1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed
+        - name: dfid
+          in: query
+          required: false
+          description: |
+            Returns only the messages sent with this `dfid` in their `product_context`, and their answers. An empty one filters nothing.
+          schema:
+            type: string
+        - name: product_fields[]
+          in: query
+          required: false
+          description: |
+            Keys to return of each product of `relevant_products`, as in `product_fields` when you send a message. Repeat the parameter for each key: `product_fields[]=dfid&product_fields[]=title`.
+          style: form
+          explode: true
+          schema:
+            $ref: "#/components/schemas/ProductFields"
       responses:
         "200":
           description: The conversation.
@@ -386,6 +423,8 @@ paths:
                       - d8fdeab7fce96a19d3fc7b0ca7a1e98b@product@8f14e45fceea167a5a36dedd4bea2543
                     sort: []
                     price_name: retail
+                    query_name: match_and
+                    filter_execution: null
                     relevant_query: false
                   comparison: null
                   contact_form: false
@@ -418,6 +457,77 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /api/v1/messages/{client_message_id}:
+    delete:
+      tags:
+        - Assistant
+      operationId: cancel_message
+      summary: Cancel a message
+      description: |
+        Cancels a message that is still being answered, for example because the shopper changed it. The assistant stops, and the conversation can take the next message. The request that was waiting for the answer gets a 409 `message_cancelled`.
+
+        The message leaves the conversation, unless it is a contact form: the store may have received it already.
+
+        You don't need the `conversation_id`, so you can also cancel the first message of a conversation, before its answer tells you which one it started. This works for an hour after the message arrives, with an API key of the same user that sent it. Otherwise, send the `conversation_id`.
+
+        **Use a new `client_message_id` for each message**, also when you send one again. A cancellation can arrive before its message, so its id is remembered for a minute: a message that arrives with it in that time is cancelled.
+      parameters:
+        - name: client_message_id
+          in: path
+          required: true
+          description: The `client_message_id` that you sent with the message.
+          schema:
+            type: string
+            format: uuid
+            example: 5f0c2b8e-6a1d-4c3b-9e7f-2d4a6b8c0e1f
+        - name: conversation_id
+          in: query
+          required: false
+          description: |
+            Conversation of the message. It is ignored if the API already knows which one it is, but a malformed one is still a 400.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: |
+            The message is cancelled. If you cancel it again, you also get a 204, until the conversation takes another message.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/ProductNotAvailable"
+        "404":
+          description: |
+            - `message_not_running`: no message with this id is being answered. It was already answered, or it hasn't arrived yet.
+            - `conversation_not_found`: the conversation doesn't exist, has expired, or belongs to a search engine that your key doesn't reach.
+            - `not_found`: the path or the method is wrong.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              examples:
+                message_not_running:
+                  value:
+                    error:
+                      code: message_not_running
+                      message: No running message with this id
+                      details: {}
+                conversation_not_found:
+                  $ref: "#/components/examples/conversation_not_found"
+                not_found:
+                  $ref: "#/components/examples/not_found"
+        "406":
+          $ref: "#/components/responses/NotAcceptable"
+        "421":
+          $ref: "#/components/responses/WrongZone"
+        "429":
+          $ref: "#/components/responses/RateLimitExceeded"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /api/v1/product-questions:
     get:
       tags:
@@ -430,7 +540,7 @@ paths:
         Send one of these:
 
         - **A `dfid`.** It names one product exactly, so prefer it. The `url` and the `hashid` are ignored, but a malformed one is still a 400.
-        - **A `url` and a `hashid`.** The match is approximate and ignores the domain, so it can find no product, or another one. The URL of a category, a collection, a search or a blog never matches.
+        - **A `url` and a `hashid`.** The match is approximate and ignores the domain, so it can find no product, or another one. A URL with a segment such as `category`, `search` or `blog` in its path never matches.
 
         An empty list is a normal answer: the product has no questions or wasn't found, the store has them turned off, or they couldn't be read. Show nothing.
 
@@ -571,8 +681,9 @@ components:
         message:
           type: string
           minLength: 1
-          maxLength: 4000
-          description: The shopper's message. With `contact`, the body of the contact form.
+          maxLength: 10000
+          description: |
+            The shopper's message, of up to 4,000 characters. With `contact`, the body of the contact form, of up to 10,000.
         hashid:
           type: string
           pattern: "^[a-f0-9]{32}$"
@@ -582,16 +693,29 @@ components:
           type: string
           description: |
             Conversation to continue, a UUID. Without a usable one, the message starts a new conversation.
-
-            If you continue a conversation with a `session_id` other than the one of the last response, the conversation changes to the new one, as long as it is valid (32 hexadecimal characters). If it isn't, you get a new one in the response.
         user_id:
           type: string
           description: |
-            Your id for the shopper, a UUID. Without a usable one, you get a new one. A conversation keeps the one of its first message.
+            Your id for the shopper, a UUID. If you don't have one, leave it out of every message. A conversation keeps the first one it gets.
         session_id:
           type: string
           description: |
-            Id of the shopper's session, 32 hexadecimal characters. Without a usable one, you get a new one, which becomes the conversation's session. Send back the one of the last response, unless you want to change it.
+            Your id for the shopper's session, 32 hexadecimal characters. If you don't have one, leave it out of every message. A new one changes the session of the conversation, from this message on. Without a usable one, the conversation keeps the one it had.
+        client_message_id:
+          type: string
+          format: uuid
+          description: |
+            Your own id for this message, to cancel it. Use a new one for each message. Unlike the `conversation_id`, the `user_id` and the `session_id`, a malformed one is a 400.
+        product_fields:
+          allOf:
+            - $ref: "#/components/schemas/ProductFields"
+          description: |
+            Keys to return of each product of `relevant_products`. Without it, you get all of them. The products of a `comparison` always have theirs.
+
+            If you read the products yourself, ask only for the `dfid`: the answer arrives sooner, because it doesn't wait for the catalog. Those ids aren't checked, so one can belong to a product that no longer exists.
+          example:
+            - dfid
+            - title
         search:
           type: object
           description: |
@@ -599,8 +723,16 @@ components:
           properties:
             price_name:
               type: string
+              nullable: true
               description: |
-                Price list of the products, from this message on. Without it, the conversation keeps the one it had. If its name is a currency code in capitals, alone or followed by `_` and digits (`EUR`, `EUR_9`), the answers write their amounts in that currency.
+                Price list of the products, from this message on. Without it, or with an empty one, the conversation keeps the one it had. Send `null` to go back to the default prices.
+            currency:
+              type: string
+              description: |
+                Currency that the answer writes its amounts in, the one your page shows, as an ISO 4217 code. It only counts for this message, so send it in every one. It doesn't convert the amounts, which depend on `price_name`. An unknown code is ignored.
+
+                Without it, the currency comes from the name of the price list, if it is a code in capitals, alone or followed by `_` and digits (`EUR`, `EUR_9`). With another name, the answers don't name a currency. Without a price list, they use the one of the search engine.
+              example: EUR
             override_params:
               type: object
               additionalProperties: true
@@ -612,8 +744,13 @@ components:
                     - Acme
         platform:
           type: object
+          nullable: true
           description: |
             Lets the assistant look up the shopper's orders. You have to pass a Shopify token. Ask our [support team](https://support.doofinder.com/pages/contact-us.html) for more information.
+
+            If you use it, send it in every message, and **send `null` when the shopper isn't logged in**. If you leave it out, or send an empty object, the conversation keeps the last token, and the assistant can still look up the orders of that customer. It applies even if the message gets a 409 `conversation_busy`.
+
+            **When the customer logs out or changes, start a new conversation**: send the next message without a `conversation_id`. The earlier answers can have details of the previous customer's orders, and `null` doesn't delete them.
           required:
             - vendor
             - token
@@ -632,6 +769,7 @@ components:
           properties:
             dfid:
               type: string
+              maxLength: 200
               description: |
                 Doofinder id of the product. The answer is based on the earlier messages about the same product, and a comparison always includes it, in the first place.
             url:
@@ -645,7 +783,7 @@ components:
 
             Send the last 10 searches and visits in every message: the ones already received are skipped. Send public pages only, never the ones of an account, a checkout or an order.
 
-            Unlike in the rest of the body, a wrong entry is a 400.
+            A wrong entry isn't skipped: the whole message gets a 400.
           properties:
             page_url:
               type: string
@@ -703,9 +841,9 @@ components:
         contact:
           type: object
           description: |
-            Submits the contact form that the last answer offered (`contact_form`), with its body in `message`. A conversation can send one.
+            Submits the contact form that the last answer offered (`contact_form`), with its body in `message`. A conversation can send one. If you cancel it, it can still count as sent.
 
-            The store gets an email with the shopper's address, the subject, the message, the `url` of the `product_context` and the last 20 messages of the conversation. It needs a contact email in the admin panel. The response confirms that the email was sent, or asks the shopper to try again.
+            The store gets an email with the shopper's address, the subject, the message, the `url` of the `product_context` and the last 20 messages of the conversation. It needs a contact email in the admin panel. The response confirms that the email was sent, or asks the shopper to try again. To try again, the assistant has to offer the form again first: send a message that asks to contact the store.
           required:
             - email
             - subject
@@ -718,6 +856,21 @@ components:
               type: string
               maxLength: 150
               description: Subject of the message.
+
+    ProductFields:
+      title: Product fields
+      type: array
+      minItems: 1
+      items:
+        type: string
+        enum:
+          - dfid
+          - title
+          - image_link
+          - link
+          - price
+          - best_price
+          - discount
 
     FilterValue:
       title: Filter value
@@ -776,7 +929,7 @@ components:
         response:
           type: string
           description: |
-            The answer, as plain text in the language of the search engine. Escape it before you show it as HTML.
+            The answer, as plain text. It is in the language of the search engine, unless the shopper asks for another one. The custom result of a suggestion is the text that the store saved, as it is. Escape it before you show it as HTML.
         conversation_id:
           type: string
           format: uuid
@@ -784,10 +937,10 @@ components:
         user_id:
           type: string
           format: uuid
-          description: Id of the shopper in this conversation. Send it in the next message.
+          description: Id of the shopper in this conversation. If you didn't send one, it can be made up for this response, so don't send it back.
         session_id:
           type: string
-          description: Id of the shopper's session. Send it in the next message.
+          description: Id of the shopper's session. If you didn't send one, it can be made up for this response, so don't send it back.
         created_at:
           type: string
           format: date-time
@@ -860,7 +1013,7 @@ components:
         conversation_hints:
           type: array
           description: |
-            Two or three short messages, written as if by the shopper, to offer as the next message. Empty if the store doesn't have them turned on.
+            Two or three short messages, written as if by the shopper, to offer as the next message. Empty if the store doesn't have them turned on, or if the answer has none, for example when it compares products.
           items:
             type: string
         context_url:
@@ -871,7 +1024,7 @@ components:
         relevant_products:
           type: array
           description: |
-            Products the answer is about, usually up to 30, in the order to show them. The ones that aren't in the catalog are left out, so there can be fewer than the answer mentions. When you get a conversation, they are read again from today's catalog.
+            Products the answer is about, usually up to 30, in the order to show them. The ones that aren't in the catalog are left out, so there can be fewer than the answer mentions. When you get a conversation, they are read again from today's catalog. If you only ask for the `dfid`, nothing is read, so no product is left out.
           items:
             $ref: "#/components/schemas/Product"
         search:
@@ -881,19 +1034,13 @@ components:
         contact_form:
           type: boolean
           description: |
-            Whether the answer offers a contact form to write to the store. Show a form with an email, a subject and a message, and send it with `contact`.
+            Whether the answer offers a contact form to write to the store. Show a form with an email, a subject and a message, and send it with `contact`. When you get a conversation, it is only `true` while the conversation can still take the form.
 
     Product:
       title: Product
       type: object
-      required:
-        - dfid
-        - title
-        - image_link
-        - link
-        - price
-        - best_price
-        - discount
+      description: |
+        Every key is always present, though it can be `null`. If you send `product_fields`, only the keys you ask for are.
       properties:
         dfid:
           type: string
@@ -931,7 +1078,16 @@ components:
       type: object
       nullable: true
       description: |
-        The search that the assistant made to Doofinder's [Search API](https://docs.doofinder.com/search-api/overview) to find the products of the answer. If it made several, it is the one that fits the answer best. Use it to repeat the search with that API and get its full results, with pagination. Leave `exclude` out to get the products of the answer too.
+        The search that the assistant made to Doofinder's [Search API](https://docs.doofinder.com/search-api/overview) to find the products of the answer. If it made several, it is the one that fits the answer best. Use it to repeat the search with that API and get its full results, with pagination.
+
+        To get the same products as the assistant, send:
+
+        - `query`, `filter`, `sort`, `price_name`, `query_name` and `filter_execution`, without the ones that are `null`: the Search API doesn't accept them. Without `query_name` and `filter_execution`, it can match other products.
+        - `custom_results` set to `false`, because the assistant searches without them.
+        - The `dfid` of the message's `product_context` in `exclude`, if it had one: the assistant leaves out the product that the shopper is viewing.
+        - The rest of the `override_params` of the message that started the conversation.
+
+        Leave the `exclude` of this object out to get the products of the answer too.
 
         It is `null` if there is none to show, even if the answer has products. The results can differ from the ones the assistant got.
       required:
@@ -940,11 +1096,13 @@ components:
         - exclude
         - sort
         - price_name
+        - query_name
+        - filter_execution
         - relevant_query
       properties:
         query:
           type: string
-          description: Text of the search. Empty if it only has filters.
+          description: Text of the search, cut if it was over 50 bytes. Empty if it only has filters.
         filter:
           type: object
           description: Filters of the search, by field.
@@ -972,6 +1130,16 @@ components:
           type: string
           nullable: true
           description: Price list of the search.
+        query_name:
+          type: string
+          nullable: true
+          description: |
+            How the words of `query` were matched, with the names of the Search API, such as `match_and`, `match_or` or `fuzzy`. It is `match_all` if the search only has filters.
+        filter_execution:
+          type: string
+          nullable: true
+          description: |
+            How the fields of `filter` are joined: `and`, `or`, or what you set in `override_params`. `null` means `and`, the default of the Search API.
         relevant_query:
           type: boolean
           description: Whether the search is a very good match for the products of the answer.
@@ -1014,6 +1182,13 @@ components:
         - type: object
           additionalProperties: true
           required:
+            - dfid
+            - title
+            - image_link
+            - link
+            - price
+            - best_price
+            - discount
             - has_variants
           properties:
             has_variants:
@@ -1151,7 +1326,7 @@ components:
       description: |
         `rate_limit_exceeded`: too many requests from your server's IP address. Wait the seconds of `Retry-After`, which are also in `details.retry_after`.
 
-        The limit is 1,000 requests an hour. The four endpoints and all your shoppers share it, because the requests come from your server. An address that sends 30 wrong API keys in 10 minutes also gets this error for a while.
+        The limit is 1,000 requests an hour. All the endpoints and all your shoppers share it, because the requests come from your server. An address that sends 30 wrong API keys in 10 minutes also gets this error for a while.
       headers:
         Retry-After:
           description: Seconds to wait before the next request.

@@ -127,7 +127,7 @@ See the full [Authentication guide](/introduction/authentication) for JWT tokens
 | `403` | Forbidden — access denied (IP or origin blocked, or AI Assistant not available in the account) |
 | `404` | Not Found — resource does not exist |
 | `408` | Request Timeout — the AI Assistant took too long to answer |
-| `409` | Conflict — the conversation is answering another message (AI Assistant API) |
+| `409` | Conflict — the conversation is answering another message, or the message was cancelled (AI Assistant API) |
 | `413` | Payload Too Large — request body exceeds 8 MB (1 MB in the AI Assistant API) |
 | `421` | Misdirected Request — the API key belongs to another zone (AI Assistant API) |
 | `422` | Unprocessable Entity — batch size exceeds 100 items, or contact form not offered (AI Assistant API) |

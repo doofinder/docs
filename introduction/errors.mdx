@@ -111,13 +111,13 @@ The requested resource does not exist.
 
 ### `408 Request Timeout`
 
-**AI Assistant API:** the assistant took too long to answer. Don't send the message again: the answer can still arrive, so read the conversation to get it.
+**AI Assistant API:** the assistant took too long to answer. Don't send the message again: the answer can still arrive, so read the conversation to get it. To try again, cancel the message first.
 
 ---
 
 ### `409 Conflict`
 
-**AI Assistant API:** the conversation is still answering another message. Wait for that answer before you send the next message.
+**AI Assistant API:** the code `conversation_busy` means that the conversation is still answering another message. Wait for that answer before you send the next message. The code `message_cancelled` means that the message was cancelled before its answer arrived.
 
 ---
 
@@ -188,4 +188,4 @@ There is no penalty — wait one second before retrying. The limit resets automa
 | `500`, `502`, `503` | Yes | Exponential backoff |
 | `400`, `401`, `403`, `404`, `422` | No | Fix the request before retrying |
 
-The AI Assistant API has its own rules. For example, never retry a `408`, and retry a `500` once at most when you send a message. See [Timeouts and retries](/assistant-api/overview#timeouts-and-retries).
+The AI Assistant API has its own rules. For example, never retry a `408` without cancelling the message first, and retry a `500` once at most when you send a message. See [Timeouts and retries](/assistant-api/overview#timeouts-and-retries).
